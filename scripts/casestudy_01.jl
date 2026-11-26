@@ -1,7 +1,12 @@
+# a = 1;
+# ] activate .
+# instantiate
+
 #PACKAGES USED
 using CSV
 using XLSX
 using DataFrames
+using NamedArrays
 using Dates
 using StatsBase
 using Random
@@ -55,18 +60,39 @@ PHI_ECO = 0.01 * (19216182.0 / N_TOT) .*
 SIM_END = Date(2025, 11, 25); #end of exercise
 SIM_BEG = SIM_END - Day(90);
 
-closure_date_01 = Date(2025, 10, 10);
-closure_date_02 = Date(2025, 10, 31);
+scen    = "unmitigated";
+#closure_date_01 = Date(2025, 10, 10);
+#closure_date_02 = Date(2025, 10, 31);
+closure_date_01 = Date(2030, 10, 10);
+closure_date_02 = Date(2030, 10, 31);
 
 # READ IN EPI DATA
-datadir = "data/raw/casestudy_01";;
-df_tsdp = CSV.read(joinpath(datadir, "tsdp.csv"), DataFrame);
-df_tsdw = CSV.read(joinpath(datadir, "tsdw.csv"), DataFrame);
-df_tsdc = CSV.read(joinpath(datadir, "tsdc.csv"), DataFrame);
+datadir = "data/raw/casestudy_01";
+# df_tsdp = CSV.read(joinpath(datadir, "tsdp_mitigated.csv"), DataFrame);
+# df_tsdw = CSV.read(joinpath(datadir, "tsdw_mitigated.csv"), DataFrame);
+# df_tsdc = CSV.read(joinpath(datadir, "tsdc_mitigated.csv"), DataFrame);
+df_tsdp = CSV.read(joinpath(datadir, "tsdp_$(scen).csv"), DataFrame);
+df_tsdw = CSV.read(joinpath(datadir, "tsdw_$(scen).csv"), DataFrame);
+df_tsdc = CSV.read(joinpath(datadir, "tsdc_$(scen).csv"), DataFrame);
 
 filter!(:date => x -> SIM_BEG <= x <= SIM_END, df_tsdp);
 filter!(:date => x -> SIM_BEG <= x <= SIM_END, df_tsdw);
 filter!(:date => x -> SIM_BEG <= x <= SIM_END, df_tsdc);
+
+wts  = N_WORK[18:20]/sum(N_WORK[18:20]);
+cols = [:prev_mldi, :prev_sevi, :occupancy_hosp, :deaths]
+df18 = df_tsdw[df_tsdw.sector .== 18, :]
+df_new = df_tsdw[df_tsdw.sector .< 18, :]
+for (s, w) in zip(18:20, wts)
+    dfs = copy(df18)
+    dfs.sector .= s
+    for c in cols
+        dfs[!, c] = round.(Int, df18[!, c] .* w)
+    end
+    append!(df_new, dfs)
+end
+sort!(df_new, [:date, :sector])
+df_tsdw = df_new;
 
 # DEFINE ECON SHOCKS
 t = Dates.value.(df_tsdp.date);
@@ -79,12 +105,13 @@ function compute_avl(P_FURL, A_WFH, PHI_ECO)
     #relative productivity of workers who are caregiving to mildly symptomatic
     A_CARE = 0.50 .* A_WFH;
 
-    l_notill = 1 .- (((1 .- A_MILD) .* df_tsdw.prev_mldi .+ df_tsdw.prev_sevi .+
-                 df_tsdw.occupancy_hosp .+ df_tsdw.deaths) ./ sum(N_WORK));
+    l_notill = reshape(
+                1 .- (((1 .- A_MILD[df_tsdw.sector]) .* df_tsdw.prev_mldi .+ df_tsdw.prev_sevi .+ df_tsdw.occupancy_hosp .+ df_tsdw.deaths)./ N_WORK[df_tsdw.sector]),
+                :, length(P_FURL));
     l_notcar = 1 .-
                EMP_POP .* (((1 .- A_CARE) .* df_tsdc.prev_mldi .+ df_tsdc.prev_sevi .+
                  df_tsdc.occupancy_hosp) ./ sum(N_WORK));
-    l_notecl = 1 .- P_FURL .* (closure_date_02 .<= df_tsdw.date .<= SIM_END);
+    l_notecl = 1 .- P_FURL .* (closure_date_02 .<= df_tsdp.date .<= SIM_END); 
     l_notscl = 1 .-
                EMP_POP .* (1 .- A_WFH) .* (N_SCHC ./ sum(N_WORK)) .*
                (closure_date_01 .<= df_tsdc.date .<= SIM_END);
@@ -98,124 +125,135 @@ function compute_avl(P_FURL, A_WFH, PHI_ECO)
     return l_avlcum, c_avlcum
 end
 
-#distribution 
-nsamples = 1000;
-l_avldist = zeros(nsamples, length(N_WORK));
-c_avldist = zeros(nsamples, length(N_WORK));
+# #distribution 
+# nsamples = 1000;
+# l_avldist = zeros(nsamples, length(N_WORK));
+# c_avldist = zeros(nsamples, length(N_WORK));
 
-# set seed to preserve outputs
-Random.seed!(1);
+# # set seed to preserve outputs
+# Random.seed!(1);
 
-for i in 1:nsamples
-    rv_furl = rand(Uniform(0.5, 1.0));
-    rv_wfh = rand(Gamma(30, 1/30));
-    rv_phi = rand(Gamma(30, 0.0075/30));
+# for i in 1:nsamples
+#     rv_furl = rand(Uniform(0.5, 1.0));
+#     rv_wfh = rand(Gamma(30, 1/30));
+#     rv_phi = rand(Gamma(30, 0.0075/30));
 
-    l_avlcum,
-    c_avlcum = compute_avl(rv_furl .* P_FURL, min.(rv_wfh .* A_WFH, 1.0), rv_phi .*
-                                                                          PHI_ECO ./ 0.01);
+#     l_avlcum,
+#     c_avlcum = compute_avl(rv_furl .* P_FURL, min.(rv_wfh .* A_WFH, 1.0), rv_phi .*
+#                                                                           PHI_ECO ./ 0.01);
 
-    l_avldist[i, :] = l_avlcum;
-    c_avldist[i, :] = c_avlcum;
-end
+#     l_avldist[i, :] = l_avlcum;
+#     c_avldist[i, :] = c_avlcum;
+# end
 
-# NIGEM: AGGREGATE AND SAVE SHOCKS 
-l_avlagg = sum(l_avldist .* (N_WORK ./ sum(N_WORK)), dims = 2);
-c_avlagg = sum(c_avldist .* (E_HHC ./ sum(E_HHC)), dims = 2);
+l_avldist, c_avldist = compute_avl(P_FURL, A_WFH, PHI_ECO);
 
-l_avlagg = l_avlagg .* (1 - P_UNEM);
+# # NIGEM: AGGREGATE AND SAVE SHOCKS 
+# l_avlagg = sum(l_avldist .* (N_WORK ./ sum(N_WORK)), dims = 2);
+# c_avlagg = sum(c_avldist .* (E_HHC ./ sum(E_HHC)), dims = 2);
 
-l_shock = 100 .* (l_avlagg .- 1);
-c_shock = 100 .* (c_avlagg .- 1);
+# l_avlagg = l_avlagg .* (1 - P_UNEM);
 
-#write dataframe of outputs
-outdir = "data/outputs/casestudy_01/"
-df_shocks = DataFrame(quarter = collect(1:size(l_shock, 2)),
-    UKLFWA_pess = quantile(l_shock, [0.025]),
-    UKLFWA_cent = quantile(l_shock, [0.500]),
-    UKLFWA_opti = quantile(l_shock, [0.975]),
-    UKC_pess = quantile(c_shock, [0.025]),
-    UKC_cent = quantile(c_shock, [0.500]),
-    UKC_opti = quantile(c_shock, [0.975]));
-CSV.write(joinpath(outdir, "NIGEM.csv"), df_shocks);
+# l_shock = 100 .* (l_avlagg .- 1);
+# c_shock = 100 .* (c_avlagg .- 1);
+
+# #write dataframe of outputs
+outdir = "data/outputs/casestudy_01/";
+# df_shocks = DataFrame(quarter = collect(1:size(l_shock, 2)),
+#     UKLFWA_pess = quantile(l_shock, [0.025]),
+#     UKLFWA_cent = quantile(l_shock, [0.500]),
+#     UKLFWA_opti = quantile(l_shock, [0.975]),
+#     UKC_pess = quantile(c_shock, [0.025]),
+#     UKC_cent = quantile(c_shock, [0.500]),
+#     UKC_opti = quantile(c_shock, [0.975]));
+# CSV.write(joinpath(outdir, "NIGEM.csv"), df_shocks);
 
 
-# PLOTTING: SAVE SHOCKS
-#write dataframe of schocks over time
-A_MILD = 0.50 .* A_WFH;
-A_CARE = 0.50 .* A_WFH;
-l_notill = 1 .- (((1 .- A_MILD) .* df_tsdw.prev_mldi .+ df_tsdw.prev_sevi .+
-            df_tsdw.occupancy_hosp .+ df_tsdw.deaths) ./ sum(N_WORK));
-l_notcar = 1 .-
-        EMP_POP .* (((1 .- A_CARE) .* df_tsdc.prev_mldi .+ df_tsdc.prev_sevi .+
-            df_tsdc.occupancy_hosp) ./ sum(N_WORK));
-l_notecl = 1 .- 0.75.*P_FURL .* (closure_date_02 .<= df_tsdw.date .<= SIM_END);
-l_notscl = 1 .-
-        EMP_POP .* (1 .- A_WFH) .* (N_SCHC ./ sum(N_WORK)) .*
-        (closure_date_01 .<= df_tsdc.date .<= SIM_END);
+# # PLOTTING: SAVE SHOCKS
+# #write dataframe of schocks over time
+# A_MILD = 0.50 .* A_WFH;
+# A_CARE = 0.50 .* A_WFH;
+# l_notill = 1 .- (((1 .- A_MILD) .* df_tsdw.prev_mldi .+ df_tsdw.prev_sevi .+
+#             df_tsdw.occupancy_hosp .+ df_tsdw.deaths) ./ sum(N_WORK));
+# l_notcar = 1 .-
+#         EMP_POP .* (((1 .- A_CARE) .* df_tsdc.prev_mldi .+ df_tsdc.prev_sevi .+
+#             df_tsdc.occupancy_hosp) ./ sum(N_WORK));
+# l_notecl = 1 .- 0.75.*P_FURL .* (closure_date_02 .<= df_tsdw.date .<= SIM_END);
+# l_notscl = 1 .-
+#         EMP_POP .* (1 .- A_WFH) .* (N_SCHC ./ sum(N_WORK)) .*
+#         (closure_date_01 .<= df_tsdc.date .<= SIM_END);
 
-l_avl = l_notill .* l_notcar .* l_notecl .* l_notscl;
-c_avl = exp.((-0.0075 .* PHI_ECO ./ 0.01) .* [0; diff(df_tsdp.deaths)]);
+# l_avl = l_notill .* l_notcar .* l_notecl .* l_notscl;
+# c_avl = exp.((-0.0075 .* PHI_ECO ./ 0.01) .* [0; diff(df_tsdp.deaths)]);
 
-l_avlaggt = sum(l_avl .* (N_WORK ./ sum(N_WORK)), dims = 2);
-c_avlaggt = c_avl[:,7];
+# l_avlaggt = sum(l_avl .* (N_WORK ./ sum(N_WORK)), dims = 2);
+# c_avlaggt = c_avl[:,7];
 
-df_times = DataFrame(times     = Date.(Dates.UTD.(t)),
-                     wf_pcred  = vec(100 .* (l_avlaggt .- 1)),
-                     ccf_pcred = 100 .* (c_avlaggt .- 1));
-CSV.write(joinpath(outdir, "shock_times.csv"), df_times);
+# df_times = DataFrame(times     = Date.(Dates.UTD.(t)),
+#                      wf_pcred  = vec(100 .* (l_avlaggt .- 1)),
+#                      ccf_pcred = 100 .* (c_avlaggt .- 1));
+# CSV.write(joinpath(outdir, "shock_times.csv"), df_times);
 
-#write dataframe of shock samples
-df_samples = DataFrame(samples    = 1:nsamples,
-                       wf_pcred   = vec(100 .* (sum(l_avldist .* (N_WORK ./ sum(N_WORK)), dims = 2) .- 1)),
-                       ccf_pcred  = 100 .* (c_avldist[:,7] .- 1),
-                       lf_pcred   = vec(l_shock),
-                       cagg_pcred = vec(c_shock)); 
-CSV.write(joinpath(outdir, "shock_samples.csv"), df_samples);
+# #write dataframe of shock samples
+# df_samples = DataFrame(samples    = 1:nsamples,
+#                        wf_pcred   = vec(100 .* (sum(l_avldist .* (N_WORK ./ sum(N_WORK)), dims = 2) .- 1)),
+#                        ccf_pcred  = 100 .* (c_avldist[:,7] .- 1),
+#                        lf_pcred   = vec(l_shock),
+#                        cagg_pcred = vec(c_shock)); 
+# CSV.write(joinpath(outdir, "shock_samples.csv"), df_samples);
 
 
 # GTAP: RUN BASELINE AND IMPOSE SHOCKS
 #generate initial model from GTAP 11 data in `data/raw/gtap11`
 datadir_gtap = "data/raw/gtap11/";
-model = EpiEconShocks.ModelInit.initial_gtap_model(datadir_gtap);
+model = EpiEconShocks.ModelInit.initial_gtap_model(datadir_gtap, roi = "gbr");
 
 #note: this needs to be explained better and generalised if possible
-W = zeros(20, 10);
+Wl = zeros(20, 10);
+Wc = zeros(20, 10);
 G = ([1, 2], [3], [4, 5], [6], [7], [8], [9],
     [10, 11, 12, 13, 14], [15, 16, 17], [18, 19, 20]);
 
 for (i, g) in enumerate(G)
-    W[g, i] = E_HHC[g] ./ sum(E_HHC[g]);
+    Wl[g, i] = N_WORK[g] ./ sum(N_WORK[g]);
+    Wc[g, i] = E_HHC[g] ./ sum(E_HHC[g]);
 end
 
-l_avlagg = sum(l_avldist .* (N_WORK ./ sum(N_WORK)), dims = 2);
-c_avlagg = c_avldist * W;
+l_avlagg = l_avldist * Wl;
+c_avlagg = c_avldist * Wc;
 
 #define wrapper function for shocks
-function run_gtap(l_shock, c_shock)
+function run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row)
 
-    #labour shock affects all regions and sectors equally
-    labour_shock = ParameterShock("qe", ["skilled labour", "unskilled labour"], l_shock);
-    consumption_shock = ParameterShock("qpa",
-        ["allprimary", "manufac", "utilities", "constr", "retail",
-            "transport", "hosp", "ict_prof_serv", "pubadm", "arts_rec_other"],
-        c_shock);
+    shock_order = ["allprimary", "manufac", "utilities", "constr", "retail", "transport", "hosp", "ict_prof_serv", "pubadm", "arts_rec_other"]
 
-    #run model after passing shocks
-    output = shock_gtap(model, [labour_shock, consumption_shock]);
+    labour_shock      = ParameterShock("γ_qintva",  shock_order, NamedArray(hcat(l_shock_row', l_shock_uk'), (shock_order, model.sets["reg"])))
+    consumption_shock = ParameterShock("qpa", shock_order, NamedArray(hcat(c_shock_row', c_shock_uk'), (shock_order, model.sets["reg"])))
 
-    return output
+    return shock_gtap(model, [labour_shock, consumption_shock])
 end
+
+#test: shocking UK only
+l_shock_uk  = [0.1 ones(1,9)];#l_avlagg;
+c_shock_uk  = ones(1,10);
+l_shock_row = ones(1,10);
+c_shock_row = ones(1,10);
+
+#@time begin
+test = run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row);
+#end
+comp = compare_gtaps(model, test);
+dgdp = 100 .* comp.delta_gdp;
 
 #run GTAP model with shocks for same scenarios as NIGEM
 # NOTE: need fn `compare_gtaps` with `model` initial model as baseline
 # to get delta GDP
-output_pess = run_gtap(quantile(l_avlagg, [0.025])[begin],
-    quantile.(eachcol(c_avlagg), 0.025));
-output_cent = run_gtap(quantile(l_avlagg, [0.500])[begin],
-    quantile.(eachcol(c_avlagg), 0.500));
-output_opti = run_gtap(quantile(l_avlagg, [0.975])[begin],
-    quantile.(eachcol(c_avlagg), 0.975));
+# output_pess = run_gtap(quantile(l_avlagg, [0.025])[begin],
+#     quantile.(eachcol(c_avlagg), 0.025));
+# output_cent = run_gtap(quantile(l_avlagg, [0.500])[begin],
+#     quantile.(eachcol(c_avlagg), 0.500));
+# output_opti = run_gtap(quantile(l_avlagg, [0.975])[begin],
+#     quantile.(eachcol(c_avlagg), 0.975));
 
 # #distribution of outcomes
 # n_iter = 100;
@@ -237,23 +275,27 @@ output_opti = run_gtap(quantile(l_avlagg, [0.975])[begin],
 # CSV.write(joinpath(outdir, "GTAP.csv"), df_gpdl);
 
 #outputs
-countries = names(model.data["y"])                                                      # country names
+dgdp      = 100 .* comp.delta_gdp;
+#dqinv     = 100 .* ((test.data["qinv"] .- model.data["qinv"]) ./ model.data["qinv"]); # % investment change
+#dyp       = 100 .* ((test.data["yp"] .- model.data["yp"]) ./ model.data["yp"]);         # % household consumption change
+dqgdp_sector = transpose(100 .* ((test.data["qgd"] .- model.data["qgd"]) ./ model.data["qgd"]));  # % GVA volume change by sector
+#dpgdp_sector = transpose(100 .* ((test.data["pgd"] .- model.data["pgd"]) ./ model.data["pgd"]));  # % GVA price change by sector
 
-dgdp      = 100 .* delta_gdp.delta_gdp;
-dqinv     = 100 .* ((output_pess.data["qinv"] .- model.data["qinv"]) ./ model.data["qinv"]); # % investment change
-dyp       = 100 .* ((output_pess.data["yp"] .- model.data["yp"]) ./ model.data["yp"]);         # % household consumption change
+countries = names(model.data["y"])[1];
 
-dqgdp_sector = transpose(100 .* ((output_pess.data["qgd"] .- model.data["qgd"]) ./ model.data["qgd"]));  # % GVA volume change by sector
-dpgdp_sector = transpose(100 .* ((output_pess.data["pgd"] .- model.data["pgd"]) ./ model.data["pgd"]));  # % GVA price change by sector
-cnames = countries[1]
+colnames = Symbol[];
+vals = Float64[];
 
-df = DataFrame(
-    :country => cnames,
-    :dgdp => collect(dgdp),
-    :dqinv => collect(dqinv),
-    :dyp => collect(dyp),
-    (Symbol("dqgdp_", c) => dqgdp_sector[:, c] for c in names(dqgdp_sector, 2))...,
-    (Symbol("dpgdp_", c) => dpgdp_sector[:, c] for c in names(dpgdp_sector, 2))...
-)
+for c in countries
+    push!(colnames, Symbol("dgdp_", c))
+    push!(vals, dgdp[c])
 
-CSV.write(joinpath(outdir, "GTAP.csv"), df);
+    for s in names(dqgdp_sector, 2)
+        push!(colnames, Symbol("dqgdp_", c, "_", s))
+        push!(vals, dqgdp_sector[c, s])
+    end
+end
+
+df = DataFrame(permutedims(vals), colnames);
+
+CSV.write(joinpath(outdir, "GTAP_$(scen).csv"), df);
