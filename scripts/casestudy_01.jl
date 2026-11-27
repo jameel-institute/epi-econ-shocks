@@ -226,9 +226,10 @@ l_avlagg = l_avldist * Wl;
 c_avlagg = c_avldist * Wc;
 
 #define wrapper function for shocks
-function run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row)
 
-    shock_order = ["allprimary", "manufac", "utilities", "constr", "retail", "transport", "hosp", "ict_prof_serv", "pubadm", "arts_rec_other"]
+shock_order = ["allprimary", "manufac", "utilities", "constr", "retail", "transport", "hosp", "ict_prof_serv", "pubadm", "arts_rec_other"]
+
+function run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row)
 
     labour_shock      = ParameterShock("γ_qintva",  shock_order, NamedArray(hcat(l_shock_row', l_shock_uk'), (shock_order, model.sets["reg"])))
     consumption_shock = ParameterShock("qpa", shock_order, NamedArray(hcat(c_shock_row', c_shock_uk'), (shock_order, model.sets["reg"])))
@@ -247,7 +248,11 @@ test = run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row);
 #end
 comp = compare_gtaps(model, test);
 dgdp = 100 .* comp.delta_gdp;
-dqgdp_sector = transpose(100 .* ((test.data["qgd"] .- model.data["qgd"]) ./ model.data["qgd"]));  # % GVA volume change by sector
+gva0 = Array(model.data["po"] .* model.data["qo"]) .- dropdims(sum(replace(Array(model.data["pfa"] .* model.data["qfa"]), NaN => 0.0), dims = 1), dims = 1)
+gva1 = Array(model.data["po"] .* test.data["qo"])  .- dropdims(sum(replace(Array(model.data["pfa"] .* test.data["qfa"]),  NaN => 0.0), dims = 1), dims = 1)
+dgva_sector = NamedArray(Matrix(transpose(100 .* (gva1 ./ gva0 .- 1))),
+                         (model.sets["reg"], model.sets["acts"]), ("reg", "acts"))
+dgva_sector[:, shock_order]   # same column order as your shocks
 
 #run GTAP model with shocks for same scenarios as NIGEM
 # NOTE: need fn `compare_gtaps` with `model` initial model as baseline
@@ -278,28 +283,28 @@ dqgdp_sector = transpose(100 .* ((test.data["qgd"] .- model.data["qgd"]) ./ mode
 # df_gpdl = DataFrame(gdpl = gdpl);
 # CSV.write(joinpath(outdir, "GTAP.csv"), df_gpdl);
 
-#outputs
-dgdp      = 100 .* comp.delta_gdp;
-#dqinv     = 100 .* ((test.data["qinv"] .- model.data["qinv"]) ./ model.data["qinv"]); # % investment change
-#dyp       = 100 .* ((test.data["yp"] .- model.data["yp"]) ./ model.data["yp"]);         # % household consumption change
-dqgdp_sector = transpose(100 .* ((test.data["qgd"] .- model.data["qgd"]) ./ model.data["qgd"]));  # % GVA volume change by sector
-#dpgdp_sector = transpose(100 .* ((test.data["pgd"] .- model.data["pgd"]) ./ model.data["pgd"]));  # % GVA price change by sector
+# #outputs
+# dgdp      = 100 .* comp.delta_gdp;
+# #dqinv     = 100 .* ((test.data["qinv"] .- model.data["qinv"]) ./ model.data["qinv"]); # % investment change
+# #dyp       = 100 .* ((test.data["yp"] .- model.data["yp"]) ./ model.data["yp"]);         # % household consumption change
+# dqgdp_sector = transpose(100 .* ((test.data["qgd"] .- model.data["qgd"]) ./ model.data["qgd"]));  # % GVA volume change by sector
+# #dpgdp_sector = transpose(100 .* ((test.data["pgd"] .- model.data["pgd"]) ./ model.data["pgd"]));  # % GVA price change by sector
 
-countries = names(model.data["y"])[1];
+# countries = names(model.data["y"])[1];
 
-colnames = Symbol[];
-vals = Float64[];
+# colnames = Symbol[];
+# vals = Float64[];
 
-for c in countries
-    push!(colnames, Symbol("dgdp_", c))
-    push!(vals, dgdp[c])
+# for c in countries
+#     push!(colnames, Symbol("dgdp_", c))
+#     push!(vals, dgdp[c])
 
-    for s in names(dqgdp_sector, 2)
-        push!(colnames, Symbol("dqgdp_", c, "_", s))
-        push!(vals, dqgdp_sector[c, s])
-    end
-end
+#     for s in names(dqgdp_sector, 2)
+#         push!(colnames, Symbol("dqgdp_", c, "_", s))
+#         push!(vals, dqgdp_sector[c, s])
+#     end
+# end
 
-df = DataFrame(permutedims(vals), colnames);
+# df = DataFrame(permutedims(vals), colnames);
 
-CSV.write(joinpath(outdir, "GTAP_$(scen).csv"), df);
+# CSV.write(joinpath(outdir, "GTAP_$(scen).csv"), df);
