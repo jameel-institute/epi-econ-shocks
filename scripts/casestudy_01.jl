@@ -1,6 +1,9 @@
 # a = 1;
-# ] activate .
-# instantiate
+# using Pkg
+# Pkg.activate(".")
+# Pkg.update("EpiEconShocks")
+# Pkg.instantiate()
+# Pkg.status("EpiEconShocks")
 
 #PACKAGES USED
 using CSV
@@ -60,11 +63,11 @@ PHI_ECO = 0.01 * (19216182.0 / N_TOT) .*
 SIM_END = Date(2025, 11, 25); #end of exercise
 SIM_BEG = SIM_END - Day(90);
 
-scen    = "unmitigated";
-#closure_date_01 = Date(2025, 10, 10);
-#closure_date_02 = Date(2025, 10, 31);
-closure_date_01 = Date(2030, 10, 10);
-closure_date_02 = Date(2030, 10, 31);
+scen    = "mitigated";
+closure_date_01 = Date(2025, 10, 10);
+closure_date_02 = Date(2025, 10, 31);
+#closure_date_01 = Date(2030, 10, 10);
+#closure_date_02 = Date(2030, 10, 31);
 
 # READ IN EPI DATA
 datadir = "data/raw/casestudy_01";
@@ -233,8 +236,8 @@ function run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row)
     return shock_gtap(model, [labour_shock, consumption_shock])
 end
 
-#test: shocking UK only
-l_shock_uk  = [0.1 ones(1,9)];#l_avlagg;
+#test: shocking UK only: BE CAREFUL WITH WEIRD JULIA HERE
+l_shock_uk  = [0.40 ones(1,9)];#l_avlagg;
 c_shock_uk  = ones(1,10);
 l_shock_row = ones(1,10);
 c_shock_row = ones(1,10);
@@ -244,6 +247,7 @@ test = run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row);
 #end
 comp = compare_gtaps(model, test);
 dgdp = 100 .* comp.delta_gdp;
+dqgdp_sector = transpose(100 .* ((test.data["qgd"] .- model.data["qgd"]) ./ model.data["qgd"]));  # % GVA volume change by sector
 
 #run GTAP model with shocks for same scenarios as NIGEM
 # NOTE: need fn `compare_gtaps` with `model` initial model as baseline

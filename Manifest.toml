@@ -537,7 +537,7 @@ version = "0.8.28"
 
 [[deps.EpiEconShocks]]
 deps = ["CSV", "DataFrames", "Distributions", "GlobalTradeAnalysisProjectModelV7", "HeaderArrayFile", "LinearAlgebra", "NamedArrays", "Random", "Reexport", "Trapz"]
-git-tree-sha1 = "0a473a696b026d24617b8dfdd3498d01a35c3d47"
+git-tree-sha1 = "337bda97802317338d7a4c7908c9d7bc8929bad0"
 repo-rev = "experiment2"
 repo-url = "https://github.com/jameel-institute/EpiEconShocks.jl"
 uuid = "d5106ebc-8f76-4abe-9d9c-e2e957300c8c"
