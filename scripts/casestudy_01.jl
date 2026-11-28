@@ -231,14 +231,14 @@ shock_order = ["allprimary", "manufac", "utilities", "constr", "retail", "transp
 
 function run_gtap(l_shock_uk, l_shock_row, c_shock_uk, c_shock_row)
 
-    labour_shock      = ParameterShock("γ_qintva",  shock_order, NamedArray(hcat(l_shock_row', l_shock_uk'), (shock_order, model.sets["reg"])))
+    labour_shock      = ParameterShock("tm",  shock_order, NamedArray(hcat(l_shock_row', l_shock_uk'), (shock_order, model.sets["reg"])))
     consumption_shock = ParameterShock("qpa", shock_order, NamedArray(hcat(c_shock_row', c_shock_uk'), (shock_order, model.sets["reg"])))
 
     return shock_gtap(model, [labour_shock, consumption_shock])
 end
 
 #test: shocking UK only: BE CAREFUL WITH WEIRD JULIA HERE
-l_shock_uk  = [0.40 ones(1,9)];#l_avlagg;
+l_shock_uk  = l_avlagg;
 c_shock_uk  = ones(1,10);
 l_shock_row = ones(1,10);
 c_shock_row = ones(1,10);
@@ -253,6 +253,15 @@ gva1 = Array(model.data["po"] .* test.data["qo"])  .- dropdims(sum(replace(Array
 dgva_sector = NamedArray(Matrix(transpose(100 .* (gva1 ./ gva0 .- 1))),
                          (model.sets["reg"], model.sets["acts"]), ("reg", "acts"))
 dgva_sector[:, shock_order]   # same column order as your shocks
+
+bar(
+    1:10,
+    permutedims(Array(dgva_sector)),
+    xticks = (1:10, string.(names(dgva_sector, 2))),
+    label = ["row" "gbr"],
+    xrotation = 45,
+    legend = :topleft
+)
 
 #run GTAP model with shocks for same scenarios as NIGEM
 # NOTE: need fn `compare_gtaps` with `model` initial model as baseline
