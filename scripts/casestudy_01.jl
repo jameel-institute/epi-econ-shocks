@@ -212,7 +212,6 @@ function plot_gtap(model, test)
     sector = [
         ("Real GVA by sector (%)", 100 .* (gva[2] ./ gva[1] .- 1)),
         ("Household consumption by commodity (%)", 100 .* (Array(d1["qpa"]) ./ Array(d0["qpa"]) .- 1)),
-        #("Investment by commodity (%)", 100 .* (Array(d1["qia"]) ./ Array(d0["qia"]) .- 1)),
         ("Government consumption by commodity (%)", 100 .* (Array(d1["qga"]) ./ Array(d0["qga"]) .- 1)),
         ("Exports by commodity (%)", 100 .* (exports[2] ./ exports[1] .- 1)),
         ("Domestic market price by commodity (%)", 100 .* (Array(d1["pds"]) ./ Array(d0["pds"]) .- 1))
@@ -227,11 +226,12 @@ function plot_gtap(model, test)
                     label = permutedims(reg), title = t) for (t, m) in sector]...
     ]
 
-    return plot(panels...; layout = @layout([a b; c; d; e; f; g; h]),
-                size = (1200, 2600), left_margin = 10Plots.mm, bottom_margin = 8Plots.mm)
+    return plot(panels...; layout = @layout([a b; c; d; e; f; g]),
+                size = (1200, 2300), left_margin = 10Plots.mm, bottom_margin = 8Plots.mm)
 end
 
-plot_gtap(model, test4)
+p = plot_gtap(model, test4);
+savefig(p, raw"C:\Users\pd315\Downloads\plot_10.png");
 
 
 
